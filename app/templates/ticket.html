@@ -1,0 +1,199 @@
+{% extends "base.html" %}
+{% block title %}Обращение {{ ticket.request_id }} — AI-диспетчер{% endblock %}
+{% block content %}
+
+{% set first_audit = audit[0] if audit else none %}
+{% set needs_human = ticket.escalate or ticket.next_action == 'route_to_human' %}
+
+<p class="back"><a href="/">← Назад к панели</a></p>
+
+<section class="page-head">
+  <div>
+    <h1>{{ ticket.summary }}</h1>
+    <p class="muted">
+      <code>{{ ticket.request_id }}</code> · {{ ticket.created_at|fmt_dt }}
+      · источник: {{ ticket.source }}
+    </p>
+  </div>
+  <div class="badges">
+    <span class="badge cat-{{ ticket.category }}">{{ ticket.category|category_label }}</span>
+    <span class="badge prio-{{ ticket.priority }}">{{ ticket.priority|priority_label }}</span>
+    <span class="badge status-{{ ticket.status }}">{{ ticket.status|status_label }}</span>
+    <span class="badge conf-{{ ticket.confidence }}">{{ ticket.confidence|confidence_label }}</span>
+  </div>
+</section>
+
+{% if ticket.escalation_reason %}
+<div class="alert">
+  <strong>Эскалация:</strong> {{ ticket.escalation_reason }}
+  {% if needs_human %}<span class="hint">Обращение в очереди «Требуют человека».</span>{% endif %}
+</div>
+{% endif %}
+
+<section class="detail-grid">
+  <div class="panel">
+    <h2>Структурированный результат</h2>
+    <dl class="facts">
+      <dt>Следующее действие</dt><dd>{{ ticket.next_action|next_action_label }}</dd>
+      <dt>Эскалация</dt><dd>{{ "да" if ticket.escalate else "нет" }}</dd>
+      <dt>Требует человека</dt><dd>{{ "да" if needs_human else "нет" }}</dd>
+      <dt>Не хватает полей</dt>
+      <dd>
+        {% if ticket.missing_fields %}
+          {{ ticket.missing_fields|join(", ") }}
+        {% else %}
+          <span class="muted">—</span>
+        {% endif %}
+      </dd>
+    </dl>
+
+    <h3>Извлечённые поля</h3>
+    <table class="fields">
+      <tbody>
+        {% for label, value in field_items(ticket.fields) %}
+        <tr><th>{{ label }}</th><td>{{ value }}</td></tr>
+        {% else %}
+        <tr><td class="muted">Нет извлечённых полей.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="panel">
+    <h2>Задача менеджеру</h2>
+    {% if task %}
+      <p><strong>{{ task.title }}</strong></p>
+      <p class="muted">
+        Статус: <span class="badge task-{{ task.status }}">{{ task.status|task_status_label }}</span>
+        · приоритет: {{ task.priority|priority_label }}
+        · исполнитель: <strong>{{ task.assigned_to }}</strong>
+      </p>
+      {% if task.closed_at %}
+      <p class="muted">Закрыта: {{ task.closed_at|fmt_dt }} · {{ task.closed_by }}</p>
+      {% endif %}
+      <pre class="raw">{{ task.description }}</pre>
+
+      <h3>Действия</h3>
+      <div class="task-actions">
+        <form class="task-form" method="post" action="/tasks/{{ task.id }}/assign">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label>Исполнитель
+            <input type="text" name="assigned_to" value="{{ task.assigned_to }}" maxlength="60" required>
+          </label>
+          <label>Комментарий
+            <input type="text" name="note" maxlength="500" placeholder="необязательно">
+          </label>
+          <button type="submit">Назначить</button>
+        </form>
+
+        {% if task.status == 'open' %}
+        <form class="task-form" method="post" action="/tasks/{{ task.id }}/close">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label>Комментарий к закрытию
+            <input type="text" name="note" maxlength="500" placeholder="необязательно">
+          </label>
+          <button type="submit" class="danger">Закрыть задачу</button>
+        </form>
+        {% else %}
+        <form class="task-form" method="post" action="/tasks/{{ task.id }}/reopen">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label>Комментарий к переоткрытию
+            <input type="text" name="note" maxlength="500" placeholder="необязательно">
+          </label>
+          <button type="submit">Открыть заново</button>
+        </form>
+        {% endif %}
+      </div>
+      <p class="muted small">
+        Локальные действия панели без авторизации; CSRF-токен защищает от кросс-сайтовых POST.
+      </p>
+
+      <h3>Журнал задачи</h3>
+      <ul class="timeline">
+        {% for event in events %}
+        <li>
+          <span class="badge event-{{ event.action }}">{{ event.action|task_event_label }}</span>
+          <span class="muted">{{ event.created_at|fmt_dt }} · {{ event.actor }}</span>
+          {% if event.note %}<div>{{ event.note }}</div>{% endif %}
+        </li>
+        {% else %}
+        <li class="muted">Событий пока нет.</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted">Задача не создана (спам/игнорирование).</p>
+    {% endif %}
+
+    {% if ticket.original_summary and ticket.original_summary != ticket.summary %}
+    <h3>Исходное резюме модели</h3>
+    <p class="muted">{{ ticket.original_summary }}</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
+  <h2>Исходный текст</h2>
+  <p class="muted small">Текст хранится в аудите. Демо-данные; не используйте реальные PII без политики обработки.</p>
+  {% if first_audit %}
+    <pre class="raw">{{ first_audit.raw_text }}</pre>
+  {% else %}
+    <p class="muted">Исходный текст не найден.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <h2>Аудит обработки</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Время</th>
+          <th>Статус</th>
+          <th>Модель</th>
+          <th>Prompt</th>
+          <th>Формат</th>
+          <th>t°</th>
+          <th>Токены in/out</th>
+          <th>Latency</th>
+          <th>Причина</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in audit %}
+        <tr>
+          <td class="nowrap">{{ item.created_at|fmt_dt }}</td>
+          <td><span class="badge status-{{ item.status }}">{{ item.status|status_label }}</span></td>
+          <td><code>{{ item.model or "—" }}</code></td>
+          <td>{{ item.prompt_version or "—" }}</td>
+          <td>{{ item.response_format or "—" }}</td>
+          <td>{{ item.temperature_sent if item.temperature_sent is not none else "—" }}</td>
+          <td>{{ item.input_tokens or 0 }}/{{ item.output_tokens or 0 }}</td>
+          <td>{{ item.latency_ms or 0 }} ms</td>
+          <td>{{ item.reason_code or "—" }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="9" class="muted">Аудит пуст.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% for item in audit %}
+  <details class="audit-details">
+    <summary>
+      Аудит {{ loop.index }} · {{ item.created_at|fmt_dt }} · {{ item.status|status_label }}
+      {% if item.error %} · {{ item.error }}{% endif %}
+    </summary>
+    {% if item.stop_reason %}<p class="muted">stop_reason: {{ item.stop_reason }}</p>{% endif %}
+    {% if item.reasoning_effort %}<p class="muted">reasoning_effort: {{ item.reasoning_effort }}</p>{% endif %}
+    <h3>Сырой ответ LLM</h3>
+    <pre class="raw">{{ item.raw_output|pretty_json if item.raw_output else "—" }}</pre>
+    <h3>Распарсенный результат</h3>
+    <pre class="raw">{{ item.parsed_result_json|pretty_json if item.parsed_result_json else "—" }}</pre>
+    <h3>Финальный результат после QC</h3>
+    <pre class="raw">{{ item.final_result_json|pretty_json if item.final_result_json else "—" }}</pre>
+  </details>
+  {% endfor %}
+</section>
+
+{% endblock %}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}AI-диспетчер{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="/">AI-диспетчер <span>MVP</span></a>
+    <nav>
+      <a href="/">Панель</a>
+      <a href="/docs">API docs</a>
+      <a href="/health">Health</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="container footer">
+  Демо-данные. Локальный MVP без авторизации. Не используйте реальные персональные данные без политики обработки и ограничения доступа.
+</footer>
+</body>
+</html>

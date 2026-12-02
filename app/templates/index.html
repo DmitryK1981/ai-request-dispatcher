@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Панель — AI-диспетчер{% endblock %}
+{% block content %}
+
+<section class="page-head">
+  <div>
+    <h1>Входящие обращения</h1>
+    <p class="muted">
+      Режим: <strong>{{ mode }}</strong> · модель: <code>{{ model }}</code>.
+      Обработка: вход → LLM → проверка → задача менеджеру + аудит.
+    </p>
+  </div>
+  <div class="head-actions">
+    <a class="button secondary" href="/docs">API</a>
+    <a class="button secondary" href="/stats">JSON stats</a>
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <div class="kpi">
+    <div class="kpi-label">Всего</div>
+    <div class="kpi-value">{{ stats.total }}</div>
+    <div class="kpi-hint">принятых обращений</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Обработано</div>
+    <div class="kpi-value">{{ stats.processed }}</div>
+    <div class="kpi-hint">auto-assisted triage</div>
+  </div>
+  <div class="kpi warn">
+    <div class="kpi-label">Эскалировано</div>
+    <div class="kpi-value">{{ stats.escalated }}</div>
+    <div class="kpi-hint">нужна проверка человека</div>
+  </div>
+  <div class="kpi warn">
+    <div class="kpi-label">Требуют человека</div>
+    <div class="kpi-value">{{ stats.requires_human }}</div>
+    <div class="kpi-hint">эскалации + жалобы</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Открытые задачи</div>
+    <div class="kpi-value">{{ stats.open_tasks }}</div>
+    <div class="kpi-hint">{{ stats.closed_tasks }} закрыто</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Оценка экономии</div>
+    <div class="kpi-value">{{ stats.net_savings_rub|round(0)|int }} ₽</div>
+    <div class="kpi-hint">по текущим допущениям</div>
+  </div>
+</section>
+
+<section class="panel">
+  <form class="filters" method="get" action="/">
+    <label>Статус
+      <select name="status">
+        <option value="">Все</option>
+        {% for value, label in statuses %}
+          <option value="{{ value }}" {% if filters.status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Категория
+      <select name="category">
+        <option value="">Все</option>
+        {% for value, label in categories %}
+          <option value="{{ value }}" {% if filters.category == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="checkbox">
+      <input type="checkbox" name="human" value="1" {% if filters.human %}checked{% endif %}>
+      Только требуют человека
+    </label>
+    <button type="submit">Фильтровать</button>
+    <a class="reset" href="/">Сбросить</a>
+  </form>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Время</th>
+          <th>Категория</th>
+          <th>Приоритет</th>
+          <th>Статус</th>
+          <th>Уверенность</th>
+          <th>Резюме</th>
+          <th>Задача</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ticket in tickets %}
+        <tr>
+          <td class="nowrap">{{ ticket.created_at|fmt_dt }}</td>
+          <td><span class="badge cat-{{ ticket.category }}">{{ ticket.category|category_label }}</span></td>
+          <td><span class="badge prio-{{ ticket.priority }}">{{ ticket.priority|priority_label }}</span></td>
+          <td><span class="badge status-{{ ticket.status }}">{{ ticket.status|status_label }}</span></td>
+          <td><span class="badge conf-{{ ticket.confidence }}">{{ ticket.confidence|confidence_label }}</span></td>
+          <td>
+            <a class="summary-link" href="/tickets/{{ ticket.id }}">{{ ticket.summary|shorten(120) }}</a>
+            {% if ticket.escalate %}<span class="hint">эскалация</span>{% endif %}
+          </td>
+          <td>
+            {% if ticket.task_status %}
+              <span class="badge task-{{ ticket.task_status }}">{{ ticket.task_status|task_status_label }}</span>
+              {% if ticket.task_assigned_to %}
+                <div class="muted small">{{ ticket.task_assigned_to }}</div>
+              {% endif %}
+            {% else %}
+              <span class="muted">—</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="7" class="empty">
+            Пока нет обращений. Отправьте POST /ingest или выполните
+            <code>python -m app.cli seed-demo</code>.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted small">
+    Показано {{ tickets|length }}; всего в базе {{ stats.total }}. Новые обращения — сверху.
+  </p>
+</section>
+
+<section class="roi-note">
+  <strong>Как считается экономия:</strong>
+  {{ stats.saved_hours }} ч сэкономлено по текущим настройкам
+  ({{ stats.assumptions.manual_triage_minutes }} мин вручную,
+  {{ stats.assumptions.auto_review_minutes }} мин на проверку auto,
+  {{ stats.assumptions.escalation_minutes }} мин на эскалацию,
+  {{ stats.assumptions.hourly_cost_rub }} ₽/ч).
+  Стоимость LLM по токенам: {{ stats.llm_cost_rub }} ₽.
+  Это оценка для пилота, а не гарантия.
+</section>
+
+{% endblock %}
